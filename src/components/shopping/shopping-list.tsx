@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useOptimistic, useState, useTransition } from "react";
+import { useEffect, useMemo, useOptimistic, useState, useTransition, type ReactNode } from "react";
 import {
   addManualItem,
   deleteItem,
@@ -29,7 +29,14 @@ function readStorePref(): StoreKey {
   return "lidl";
 }
 
-export function ShoppingList({ list }: { list: ShoppingListView }) {
+export function ShoppingList({
+  list,
+  priceComparison,
+}: {
+  list: ShoppingListView;
+  /** Server-rendered "which shop is cheapest" card. */
+  priceComparison?: ReactNode;
+}) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -253,6 +260,8 @@ export function ShoppingList({ list }: { list: ShoppingListView }) {
           {remaining === 0 ? "All done!" : `${remaining} item${remaining === 1 ? "" : "s"} to get`}
         </p>
       )}
+
+      {items.length > 0 && priceComparison}
 
       <div className="mt-3 space-y-5">
         {groups.map((g) => {

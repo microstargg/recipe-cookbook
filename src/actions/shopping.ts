@@ -170,6 +170,7 @@ export async function getShoppingList(requestedWeek?: string) {
     stale: Boolean(list && list.planSignature !== signature),
     items: items.map((i) => ({
       id: i.id,
+      key: i.key,
       name: i.name,
       quantity: i.quantity,
       aisle: (isAisleKey(i.aisle) ? i.aisle : "other") as AisleKey,
