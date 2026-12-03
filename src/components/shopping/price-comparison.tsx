@@ -2,8 +2,10 @@
 
 import { useState } from "react";
 import { STORES, type StoreKey } from "@/lib/shopping/aisles";
+import { ONS_SOURCE_URL } from "@/lib/shopping/ons-prices";
 import { formatPence, MIN_COMPARABLE } from "@/lib/shopping/price-compare";
 import type { PriceComparisonView } from "@/lib/shopping/store-prices";
+import { WHICH_BASKET } from "@/lib/shopping/which-levels";
 
 /** Prices seen longer ago than this get flagged as possibly out of date. */
 const OLD_AFTER_DAYS = 180;
@@ -34,6 +36,16 @@ function shortDate(iso: string): string {
   return new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 }
 
+function monthName(yyyyMm: string): string {
+  return new Date(`${yyyyMm}-15T12:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric" });
+}
+
+function levelText(level: number): string {
+  const pct = Math.round((level - 1) * 100);
+  if (pct === 0) return "about average";
+  return pct < 0 ? `about ${-pct}% below average` : `about ${pct}% above average`;
+}
+
 export function PriceComparisonCard({ comparison: c }: { comparison: PriceComparisonView }) {
   const [open, setOpen] = useState(false);
 
@@ -50,9 +62,11 @@ export function PriceComparisonCard({ comparison: c }: { comparison: PriceCompar
   const itemCount = c.items.length;
   const winner = c.cheapest ? c.stores.find((b) => b.store === c.cheapest) : undefined;
   const runnerUp = c.cheapest ? c.stores.find((b) => b.store !== c.cheapest && b.eligible) : undefined;
+  const hasShopPrices = c.stores.some((b) => b.pricedCount > 0);
+  const usesWhich = c.stores.some((b) => b.levelFrom === "which");
 
   let headline: string;
-  if (!c.stores.length) {
+  if (!c.stores.length || !c.coveredCount) {
     headline =
       c.refreshing && !c.checkedAt
         ? "Fetching supermarket prices…"
@@ -62,7 +76,7 @@ export function PriceComparisonCard({ comparison: c }: { comparison: PriceCompar
   } else if (c.stores.length === 1) {
     headline = `Only ${STORES[c.stores[0].store]} has prices for these items so far.`;
   } else if (c.stores.filter((b) => b.eligible).length < 2) {
-    headline = "Not enough overlapping prices yet to say which shop is cheapest.";
+    headline = "Not enough prices yet to say which shop is cheapest.";
   } else {
     headline = "These shops come out about the same for this list.";
   }
@@ -71,14 +85,14 @@ export function PriceComparisonCard({ comparison: c }: { comparison: PriceCompar
     <section className="mt-3 rounded-xl border border-stone-200 bg-white p-4" aria-label="Cheapest shop">
       <h2 className="text-sm font-semibold uppercase tracking-wide text-stone-500">Cheapest shop this week</h2>
       <p className="mt-1 text-ink">{headline}</p>
-      {c.stores.length > 0 && (
+      {c.coveredCount > 0 && (
         <p className="mt-0.5 text-xs text-stone-500">
-          Estimated cost of {c.pricedCount} of {itemCount} items. Where a shop has no price for an item, we use
-          the other shops&apos; average, adjusted for how pricey that shop is on the items they share.
+          Estimated cost of {c.coveredCount} of {itemCount} items, one pack of each. Gaps are filled with
+          estimates (marked “est.”), so treat totals as a rough guide.
         </p>
       )}
 
-      {c.stores.length > 0 && (
+      {c.coveredCount > 0 && c.stores.length > 0 && (
         <ul className="mt-3 space-y-2">
           {c.stores.map((b) => {
             const best = b.store === c.cheapest;
@@ -100,13 +114,7 @@ export function PriceComparisonCard({ comparison: c }: { comparison: PriceCompar
                   <span className="tabular-nums text-ink">~{formatPence(b.estimatedTotalPence)}</span>
                 </div>
                 <p className="mt-0.5 text-xs text-stone-500">
-                  Own prices for {b.pricedCount} of {c.pricedCount}
-                  {!b.eligible && c.stores.length > 1 && (
-                    <span className="text-amber-700">
-                      {" "}
-                      · too few prices in common (needs {MIN_COMPARABLE}) to rank
-                    </span>
-                  )}
+                  {b.pricedCount} shop price{b.pricedCount === 1 ? "" : "s"}, {b.estimatedCount} est.
                   {b.oldestSeenOn && b.newestSeenOn && (
                     <>
                       {" · seen "}
@@ -117,25 +125,39 @@ export function PriceComparisonCard({ comparison: c }: { comparison: PriceCompar
                   )}
                   {old && <span className="text-amber-700"> · some prices may be out of date</span>}
                 </p>
+                <p className="text-xs text-stone-500">
+                  Price level {levelText(b.level)}
+                  {b.levelFrom === "which"
+                    ? " (Which?)"
+                    : b.levelFrom === "open-prices"
+                      ? ` (from ${b.comparableCount} shared price${b.comparableCount === 1 ? "" : "s"})`
+                      : " (unknown, assumed average)"}
+                  {!b.eligible && c.stores.length > 1 && (
+                    <span className="text-amber-700">
+                      {" "}
+                      · not ranked: needs {MIN_COMPARABLE} prices in common with other shops
+                    </span>
+                  )}
+                </p>
               </li>
             );
           })}
         </ul>
       )}
 
-      {missing.length > 0 && c.stores.length > 0 && (
+      {missing.length > 0 && c.coveredCount > 0 && (
         <p className="mt-2 text-xs text-stone-500">
           No prices yet for: {missing.map((s) => STORES[s]).join(", ")}.
         </p>
       )}
 
-      {c.unpriced.length > 0 && c.stores.length > 0 && (
+      {c.unpriced.length > 0 && c.coveredCount > 0 && (
         <p className="mt-2 text-xs text-stone-500">
-          Left out (no price at any shop): {c.unpriced.length} item{c.unpriced.length === 1 ? "" : "s"}.
+          Left out (no price anywhere): {c.unpriced.join(", ")}.
         </p>
       )}
 
-      {c.stores.length > 0 && (
+      {c.coveredCount > 0 && (
         <button
           type="button"
           onClick={() => setOpen((o) => !o)}
@@ -148,49 +170,75 @@ export function PriceComparisonCard({ comparison: c }: { comparison: PriceCompar
 
       {open && (
         <ul className="mt-1 divide-y divide-stone-100 text-sm">
-          {c.items.map((i) => (
-            <li key={i.key} className="py-2">
-              <span className="text-ink">{i.name}</span>
-              {Object.keys(i.byStore).length === 0 ? (
-                <span className="block text-xs text-stone-400">No price found</span>
-              ) : (
+          {c.items
+            .filter((i) => i.estimateFrom || Object.keys(i.byStore).length)
+            .map((i) => (
+              <li key={i.key} className="py-2">
+                <span className="text-ink">{i.name}</span>
+                {i.ons && (
+                  <span className="block text-xs text-stone-400">
+                    No shop prices. UK average for “{i.ons.onsName}” ({i.ons.basis}): {formatPence(i.ons.pence)}
+                  </span>
+                )}
                 <ul className="mt-0.5 space-y-0.5">
                   {c.stores.map((b) => {
                     const m = i.byStore[b.store];
+                    const est = i.estimates[b.store];
                     return (
                       <li key={b.store} className="flex justify-between gap-2 text-xs text-stone-600">
                         <span className="min-w-0 truncate">
                           {STORES[b.store]}:{" "}
-                          {m ? `${m.productName}${m.packSize ? ` (${m.packSize})` : ""}, seen ${ago(m.seenOn)}` : "no price"}
+                          {m
+                            ? `${m.productName}${m.packSize ? ` (${m.packSize})` : ""}, seen ${ago(m.seenOn)}`
+                            : est != null
+                              ? "estimated"
+                              : "no price"}
                         </span>
-                        <span className="shrink-0 tabular-nums">{m ? formatPence(m.pricePence) : "–"}</span>
+                        <span className={`shrink-0 tabular-nums ${m ? "" : "text-stone-400"}`}>
+                          {m ? formatPence(m.pricePence) : est != null ? `est. ${formatPence(est)}` : "–"}
+                        </span>
                       </li>
                     );
                   })}
                 </ul>
-              )}
-            </li>
-          ))}
+              </li>
+            ))}
         </ul>
       )}
 
       <p className="mt-3 text-xs text-stone-500">
-        Estimate for one pack of each item, using crowd-sourced prices from{" "}
-        <a
-          href="https://prices.openfoodfacts.org"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="text-accent underline"
-        >
-          Open Food Facts Open Prices
-        </a>{" "}
-        (ODbL).{" "}
+        {hasShopPrices && (
+          <>
+            Shop prices are crowd-sourced from{" "}
+            <a href="https://prices.openfoodfacts.org" target="_blank" rel="noopener noreferrer" className="text-accent underline">
+              Open Food Facts Open Prices
+            </a>{" "}
+            (ODbL).{" "}
+          </>
+        )}
+        {c.onsCount > 0 && c.onsMonth && (
+          <>
+            UK averages from the{" "}
+            <a href={ONS_SOURCE_URL} target="_blank" rel="noopener noreferrer" className="text-accent underline">
+              ONS
+            </a>{" "}
+            ({monthName(c.onsMonth)}, Open Government Licence).{" "}
+          </>
+        )}
+        {usesWhich && (
+          <>
+            Shop price levels from{" "}
+            <a href={WHICH_BASKET.url} target="_blank" rel="noopener noreferrer" className="text-accent underline">
+              Which?
+            </a>{" "}
+            ({monthName(c.whichMonth)}, {WHICH_BASKET.itemCount}-item basket).{" "}
+          </>
+        )}
         {c.refreshing
-          ? "Updating prices now…"
+          ? "Updating shop prices now…"
           : c.checkedAt
-            ? `Prices checked ${checkedAgo(c.checkedAt)}.`
-            : ""}{" "}
-        Missing a price? You can add one from a receipt there.
+            ? `Shop prices checked ${checkedAgo(c.checkedAt)}.`
+            : ""}
       </p>
     </section>
   );
