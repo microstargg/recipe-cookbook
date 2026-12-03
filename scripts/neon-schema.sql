@@ -158,3 +158,23 @@ CREATE TABLE IF NOT EXISTS "ingredient_aisle_cache" (
   "aisle" text NOT NULL,
   "created_at" timestamptz DEFAULT now() NOT NULL
 );
+
+-- Supermarket price cache from Open Food Facts Open Prices (shared, not per household).
+CREATE TABLE IF NOT EXISTS "store_prices" (
+  "id" integer PRIMARY KEY NOT NULL,
+  "store" text NOT NULL,
+  "product_name" text NOT NULL,
+  "product_code" text,
+  "pack_size" text,
+  "categories" jsonb DEFAULT '[]'::jsonb NOT NULL,
+  "price_pence" integer NOT NULL,
+  "seen_on" date NOT NULL,
+  "location_name" text
+);
+CREATE INDEX IF NOT EXISTS "store_prices_store_idx" ON "store_prices" ("store");
+
+CREATE TABLE IF NOT EXISTS "store_price_syncs" (
+  "store" text PRIMARY KEY NOT NULL,
+  "synced_at" timestamptz NOT NULL,
+  "price_count" integer NOT NULL
+);

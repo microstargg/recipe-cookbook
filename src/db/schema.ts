@@ -282,6 +282,37 @@ export const ingredientAisleCache = pgTable("ingredient_aisle_cache", {
     .notNull(),
 });
 
+/**
+ * Shared cache of supermarket prices from Open Food Facts' Open Prices (crowd-sourced, ODbL).
+ * Refreshed per store at most once a day; not household-specific.
+ */
+export const storePrices = pgTable(
+  "store_prices",
+  {
+    /** Open Prices price id. */
+    id: integer("id").primaryKey(),
+    /** StoreKey from src/lib/shopping/aisles.ts. */
+    store: text("store").notNull(),
+    productName: text("product_name").notNull(),
+    productCode: text("product_code"),
+    /** Pack size as written, e.g. "500 g". */
+    packSize: text("pack_size"),
+    categories: jsonb("categories").$type<string[]>().notNull().default([]),
+    pricePence: integer("price_pence").notNull(),
+    /** Day the price was seen in the shop. */
+    seenOn: date("seen_on", { mode: "string" }).notNull(),
+    locationName: text("location_name"),
+  },
+  (t) => [index("store_prices_store_idx").on(t.store)],
+);
+
+/** When each store's prices were last pulled from Open Prices. */
+export const storePriceSyncs = pgTable("store_price_syncs", {
+  store: text("store").primaryKey(),
+  syncedAt: timestamp("synced_at", { withTimezone: true }).notNull(),
+  priceCount: integer("price_count").notNull(),
+});
+
 export type ShoppingList = typeof shoppingLists.$inferSelect;
 export type ShoppingItem = typeof shoppingItems.$inferSelect;
 export type PlanEntry = typeof planEntries.$inferSelect;
